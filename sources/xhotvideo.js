@@ -138,7 +138,7 @@ Park.register({
 
   key: 'xhotvideo',
   name: 'XHotVideo',
-  version: '0.0.1',
+  version: '0.0.2',
   minAppVersion: '0.13.6',
   type: 'video',
   category: 'adult',
@@ -162,7 +162,8 @@ Park.register({
     origin: 'https://xhotvideo.com',
     domains: ['pbs.twimg.com', 'video.twimg.com', 'twimg.com'],
   },
-  imageHeaders: { Referer: 'https://x.com/' },
+  // imageNetwork 不能用 referrerDomains；封面用站点 Referer，pbs 实测不校验
+  imageHeaders: { Referer: 'https://xhotvideo.com/' },
 
   defaultFeed: 'new',
   feeds: [
@@ -204,7 +205,8 @@ Park.register({
   }],
 
   BASE: 'https://xhotvideo.com',
-  MEDIA_HEADERS: { Referer: 'https://x.com/', Origin: 'https://x.com' },
+  // Origin 只能是站点域（referrerDomains 不扩大 Origin）；CDN 校验 Referer 需 x.com
+  MEDIA_HEADERS: { Referer: 'https://x.com/' },
 
   validId(value) {
     const id = String(value || '').trim();
@@ -215,12 +217,39 @@ Park.register({
   },
 
   abs(url) {
-    const raw = String(url || '').trim();
+    const raw = String(url || '').trim().replace(/&amp;/g, '&');
     if (!raw) return '';
     if (/^https?:\/\//i.test(raw)) return raw;
     if (raw.startsWith('//')) return 'https:' + raw;
     if (raw.startsWith('/')) return this.BASE + raw;
     return raw;
+  },
+
+  // pbs.twimg 无扩展名会 404；统一补 .jpg
+  normalizeCover(url) {
+    let u = this.abs(url);
+    if (!u) return '';
+    try {
+      const parsed = new URL(u);
+      if (!/pbs\.twimg\.com$/i.test(parsed.hostname) && !parsed.hostname.endsWith('.twimg.com')) {
+        return u;
+      }
+      // 去掉 name= 以外的破坏性参数后，保证路径带图片后缀
+      let path = parsed.pathname;
+      if (!/\.(jpg|jpeg|png|webp)$/i.test(path)) {
+        path = path + '.jpg';
+      }
+      parsed.pathname = path;
+      // 保留 format/name 查询更稳
+      if (!parsed.searchParams.get('format')) parsed.searchParams.set('format', 'jpg');
+      if (!parsed.searchParams.get('name')) parsed.searchParams.set('name', 'small');
+      return parsed.toString();
+    } catch (_) {
+      if (/pbs\.twimg\.com\/[^?]+$/i.test(u) && !/\.(jpg|jpeg|png|webp)(\?|$)/i.test(u)) {
+        return u + '.jpg';
+      }
+      return u;
+    }
   },
 
   async fetchDoc(path) {
@@ -260,7 +289,7 @@ Park.register({
     const titleEl = el.querySelector('.card-title');
     const title = Park.html.text(titleEl) || id;
     const img = el.querySelector('.thumb img');
-    const cover = this.abs(img?.getAttribute('src') || img?.getAttribute('data-src') || '');
+    const cover = this.normalizeCover(img?.getAttribute('src') || img?.getAttribute('data-src') || '');
     const duration = this.parseDuration(Park.html.text(el.querySelector('.duration')));
     const views = this.parseViews(Park.html.text(el.querySelector('.card-meta')));
     return {
@@ -394,7 +423,7 @@ Park.register({
     const doc = await this.fetchDoc(`/video/${encodeURIComponent(id)}`);
     const player = doc.querySelector('video#mainPlayer, video.player, video');
     const source = player?.querySelector('source');
-    const poster = this.abs(
+    const poster = this.normalizeCover(
       player?.getAttribute('poster') ||
       source?.getAttribute('poster') ||
       '',
