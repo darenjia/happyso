@@ -68,7 +68,7 @@ Park.register({
 
   key: 'twixive',
   name: 'TwiXive',
-  version: '0.0.1',
+  version: '0.0.2',
   minAppVersion: '0.13.6',
   type: 'video',
   category: 'adult',
@@ -94,7 +94,7 @@ Park.register({
     origin: 'https://twixive.net',
     domains: ['pbs.twimg.com', 'video.twimg.com', 'twimg.com', 'assets.twixive.net'],
   },
-  imageHeaders: { Referer: 'https://x.com/' },
+  imageHeaders: { Referer: 'https://twixive.net/' },
 
   defaultFeed: 'rank24h',
   feeds: [
@@ -107,7 +107,7 @@ Park.register({
   searchHint: '作者用户名（如 hanyantai）',
 
   BASE: 'https://twixive.net',
-  MEDIA_HEADERS: { Referer: 'https://x.com/', Origin: 'https://x.com' },
+  MEDIA_HEADERS: { Referer: 'https://x.com/' },
 
   validId(value) {
     const id = String(value || '').trim();
@@ -124,6 +124,24 @@ Park.register({
     if (raw.startsWith('//')) return 'https:' + raw;
     if (raw.startsWith('/')) return this.BASE + raw;
     return raw;
+  },
+
+  normalizeCover(url) {
+    let u = this.abs(url);
+    if (!u) return '';
+    try {
+      const parsed = new URL(u);
+      if (!parsed.hostname.endsWith('twimg.com')) return u;
+      let path = parsed.pathname;
+      if (!/\.(jpg|jpeg|png|webp)$/i.test(path)) path = path + '.jpg';
+      parsed.pathname = path;
+      if (!parsed.searchParams.get('format')) parsed.searchParams.set('format', 'jpg');
+      if (!parsed.searchParams.get('name')) parsed.searchParams.set('name', 'small');
+      return parsed.toString();
+    } catch (_) {
+      if (/twimg\.com\/[^?]+$/i.test(u) && !/\.(jpg|jpeg|png|webp)(\?|$)/i.test(u)) return u + '.jpg';
+      return u;
+    }
   },
 
   async fetchHtml(path) {
@@ -171,7 +189,7 @@ Park.register({
     for (const m of text.matchAll(
       /https:\/\/pbs\.twimg\.com\/(?:amplify_video_thumb|ext_tw_video_thumb)\/(\d+)\/img\/[^"'?\\\s<>]+/g,
     )) {
-      if (!thumb[m[1]]) thumb[m[1]] = this.abs(m[0]);
+      if (!thumb[m[1]]) thumb[m[1]] = this.normalizeCover(m[0]);
     }
     return { mp4, thumb };
   },
@@ -210,9 +228,11 @@ Park.register({
         (block.match(/href="\/user\/([^"]+)"/) || [])[1] ||
         (block.match(/alt="([^"]+)"/) || [])[1] ||
         '';
-      const cover =
+      const cover = this.normalizeCover(
         thumb[id] ||
-        this.abs((block.match(/src="(https:\/\/pbs\.twimg\.com[^"]+)"/) || [])[1] || '');
+        (block.match(/src="(https:\/\/pbs\.twimg\.com[^"]+)"/) || [])[1] ||
+        '',
+      );
       const mediaUrl = mp4[id] || '';
       const handle = String(user || '').replace(/^@/, '');
       const title = handle ? `@${handle}` : id;
@@ -238,7 +258,7 @@ Park.register({
         items.push({
           id,
           title: id,
-          cover: thumb[id] || '',
+          cover: this.normalizeCover(thumb[id] || ''),
           coverAspect: this.aspectFromUrl(mp4[id]),
           url: `${this.BASE}/video/${id}`,
           mediaKind: 'video',
@@ -287,7 +307,7 @@ Park.register({
           id,
           title: `@${handle}`,
           subtitle: handle,
-          cover: thumb[id] || '',
+          cover: this.normalizeCover(thumb[id] || ''),
           coverAspect: this.aspectFromUrl(mp4[id] || ''),
           authors: [handle],
           uploader: handle,
@@ -306,10 +326,12 @@ Park.register({
     const videoSrc =
       this.abs((text.match(/<video[^>]+src="([^"]+)"/i) || [])[1] || '') ||
       this.abs((text.match(/https:\/\/video\.twimg\.com\/(?:amplify_video|ext_tw_video)\/\d+\/[^"'\\\s<>]+/) || [])[0] || '');
-    const poster =
-      this.abs((text.match(/<video[^>]+poster="([^"]+)"/i) || [])[1] || '') ||
-      this.abs((text.match(/data-watch-thumbnail="[^"]*"[\s\S]{0,200}?src="(https:\/\/pbs\.twimg\.com[^"]+)"/) || [])[1] || '') ||
-      this.abs((text.match(/https:\/\/pbs\.twimg\.com\/(?:amplify_video_thumb|ext_tw_video_thumb)\/\d+\/img\/[^"'?\\\s<>]+/) || [])[0] || '');
+    const poster = this.normalizeCover(
+      (text.match(/<video[^>]+poster="([^"]+)"/i) || [])[1] ||
+      (text.match(/data-watch-thumbnail="[^"]*"[\s\S]{0,200}?src="(https:\/\/pbs\.twimg\.com[^"]+)"/) || [])[1] ||
+      (text.match(/https:\/\/pbs\.twimg\.com\/(?:amplify_video_thumb|ext_tw_video_thumb)\/\d+\/img\/[^"\'?\\\s<>]+/) || [])[0] ||
+      '',
+    );
 
     let handle =
       (text.match(/authorHandle\\?":\\?"([A-Za-z0-9_]+)"/) || [])[1] ||
