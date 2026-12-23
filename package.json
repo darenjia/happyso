@@ -1,0 +1,13 @@
+{
+  "name": "hentaipark-plugins",
+  "version": "0.0.1",
+  "private": true,
+  "description": "HentaiPark third-party plugins for X video sites",
+  "scripts": {
+    "build-index": "node tools/build-index.mjs",
+    "check": "node tools/build-index.mjs --check"
+  },
+  "devDependencies": {
+    "linkedom": "0.18.12"
+  }
+}
